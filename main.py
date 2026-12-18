@@ -10,22 +10,25 @@ def solve_maze(rows):
     e = flat.find(b"E")
     sr, sc = divmod(s, c)
     er, ec = divmod(e, c)
+    manhattan = abs(sr - er) + abs(sc - ec)
+
+    # Adjacent (or coincident) endpoints need no search at all.
+    if manhattan <= 1:
+        return manhattan
 
     # No walls anywhere: the shortest path is the Manhattan distance.
-    if flat.count(b"#") == 0:
-        return abs(sr - er) + abs(sc - ec)
+    # ``in`` stops at the first wall instead of counting every cell.
+    if b"#" not in flat:
+        return manhattan
 
     # Pad the grid with a wall border so neighbour steps need no bounds
-    # checks and can never wrap around an edge.
+    # checks and can never wrap around an edge. Building the padded
+    # grid with one C-level join beats repeated bytearray appends.
     stride = c + 2
     wall_row = b"#" * stride
-    buf = bytearray(wall_row)
-    for r in rows:
-        buf += b"#"
-        buf += r
-        buf += b"#"
-    buf += wall_row
-    grid = bytes(buf)
+    grid = b"".join(
+        [wall_row] + [b"#" + r + b"#" for r in rows] + [wall_row]
+    )
 
     start = (sr + 1) * stride + sc + 1
     goal = (er + 1) * stride + ec + 1
@@ -48,9 +51,14 @@ def solve_maze(rows):
         if len(front_f) <= len(front_b):
             depth_f += 1
             nd = depth_f + 1
+            # Hoist the per-level candidate arithmetic out of the inner
+            # loop: cand == base_f - v for every meeting neighbour.
+            base_f = depth_f - 1
             nxt = []
             append = nxt.append
-            best = -1
+            # Sentinel best: one comparison per candidate instead of
+            # the old ``best < 0 or cand < best`` pair.
+            best = 1 << 30
             for cell in front_f:
                 nb = cell - stride
                 v = dist[nb]
@@ -59,8 +67,8 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v < 0:
-                    cand = depth_f - v - 1
-                    if best < 0 or cand < best:
+                    cand = base_f - v
+                    if cand < best:
                         best = cand
                 nb = cell + stride
                 v = dist[nb]
@@ -69,8 +77,8 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v < 0:
-                    cand = depth_f - v - 1
-                    if best < 0 or cand < best:
+                    cand = base_f - v
+                    if cand < best:
                         best = cand
                 nb = cell - 1
                 v = dist[nb]
@@ -79,8 +87,8 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v < 0:
-                    cand = depth_f - v - 1
-                    if best < 0 or cand < best:
+                    cand = base_f - v
+                    if cand < best:
                         best = cand
                 nb = cell + 1
                 v = dist[nb]
@@ -89,18 +97,20 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v < 0:
-                    cand = depth_f - v - 1
-                    if best < 0 or cand < best:
+                    cand = base_f - v
+                    if cand < best:
                         best = cand
-            if best >= 0:
+            if best != 1 << 30:
                 return best
             front_f = nxt
         else:
             depth_b += 1
             nd = -(depth_b + 1)
+            # Same hoisting as the forward side: cand == base_b + v.
+            base_b = depth_b - 1
             nxt = []
             append = nxt.append
-            best = -1
+            best = 1 << 30
             for cell in front_b:
                 nb = cell - stride
                 v = dist[nb]
@@ -109,8 +119,8 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v > 0:
-                    cand = depth_b + v - 1
-                    if best < 0 or cand < best:
+                    cand = base_b + v
+                    if cand < best:
                         best = cand
                 nb = cell + stride
                 v = dist[nb]
@@ -119,8 +129,8 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v > 0:
-                    cand = depth_b + v - 1
-                    if best < 0 or cand < best:
+                    cand = base_b + v
+                    if cand < best:
                         best = cand
                 nb = cell - 1
                 v = dist[nb]
@@ -129,8 +139,8 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v > 0:
-                    cand = depth_b + v - 1
-                    if best < 0 or cand < best:
+                    cand = base_b + v
+                    if cand < best:
                         best = cand
                 nb = cell + 1
                 v = dist[nb]
@@ -139,10 +149,10 @@ def solve_maze(rows):
                         dist[nb] = nd
                         append(nb)
                 elif v > 0:
-                    cand = depth_b + v - 1
-                    if best < 0 or cand < best:
+                    cand = base_b + v
+                    if cand < best:
                         best = cand
-            if best >= 0:
+            if best != 1 << 30:
                 return best
             front_b = nxt
     return -1
@@ -160,6 +170,10 @@ def main():
         name = os.listdir(in_dir)[0]
     with open(os.path.join(in_dir, name), "rb") as fh:
         data = fh.read()
+
+    # Tolerate CRLF input files without changing LF behaviour.
+    if b"\r" in data:
+        data = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
 
     answers = []
     for part in data.split(b"\n\n"):
